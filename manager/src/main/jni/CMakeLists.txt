@@ -20,10 +20,30 @@ endif ()
 find_package(boringssl REQUIRED CONFIG)
 find_package(cxx REQUIRED CONFIG)
 
-add_executable(libshizuku.so
-        starter.cpp misc.cpp selinux.cpp cgroup.cpp)
+if (ANDROID_ABI STREQUAL "arm64-v8a")
+    set(RUST_TARGET "aarch64-linux-android")
+elseif (ANDROID_ABI STREQUAL "armeabi-v7a")
+    set(RUST_TARGET "armv7-linux-androideabi")
+elseif (ANDROID_ABI STREQUAL "x86")
+    set(RUST_TARGET "i686-linux-android")
+elseif (ANDROID_ABI STREQUAL "x86_64")
+    set(RUST_TARGET "x86_64-linux-android")
+else ()
+    message(FATAL_ERROR "Unsupported Android ABI for Rust: ${ANDROID_ABI}")
+endif ()
 
-target_link_libraries(libshizuku.so log cxx::cxx)
+set(RUST_NATIVE_LIB "${CMAKE_CURRENT_LIST_DIR}/../../../../rust/native/target/${RUST_TARGET}/release/libshizuku_native.a")
+if (NOT EXISTS "${RUST_NATIVE_LIB}")
+    message(FATAL_ERROR "Rust native library not found: ${RUST_NATIVE_LIB}. Install Rust and cargo-ndk, then run the Gradle build.")
+endif ()
+
+add_library(shizuku_rust STATIC IMPORTED GLOBAL)
+set_target_properties(shizuku_rust PROPERTIES IMPORTED_LOCATION "${RUST_NATIVE_LIB}")
+
+add_executable(libshizuku.so
+        starter.cpp android.cpp misc_ffi.cpp selinux.cpp cgroup_ffi.cpp)
+
+target_link_libraries(libshizuku.so log cxx::cxx shizuku_rust dl)
 
 if (NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
     add_custom_command(TARGET libshizuku.so POST_BUILD
@@ -31,7 +51,7 @@ if (NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
 endif ()
 
 add_library(adb SHARED
-        adb_pairing.cpp misc.cpp)
+        adb_pairing.cpp)
 
 target_link_libraries(adb log boringssl::crypto_static cxx::cxx)
 

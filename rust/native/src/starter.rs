@@ -96,7 +96,7 @@ fn switch_cgroup() -> c_int {
     -1
 }
 
-fn check_selinux(source: &str, target: &CStr, class: &str, permission: &str) -> c_int {
+fn check_selinux(source: &str, target: &CStr, class: &str, permission: &str, debuggable: bool) -> c_int {
     let source = CString::new(source).unwrap();
     let class = CString::new(class).unwrap();
     let permission = CString::new(permission).unwrap();
@@ -109,20 +109,7 @@ fn check_selinux(source: &str, target: &CStr, class: &str, permission: &str) -> 
             ptr::null_mut(),
         )
     };
-    #[cfg(debug_assertions)]
-    {
-        println!(
-            "info: selinux_check_access {} {} {} {}: {}",
-            source.to_string_lossy(),
-            target.to_string_lossy(),
-            class.to_string_lossy(),
-            permission.to_string_lossy(),
-            result
-        );
-        flush_stdout();
-    }
-    #[cfg(not(debug_assertions))]
-    if result != 0 {
+    if debuggable || result != 0 {
         println!(
             "info: selinux_check_access {} {} {} {}: {}",
             source.to_string_lossy(),
@@ -136,7 +123,7 @@ fn check_selinux(source: &str, target: &CStr, class: &str, permission: &str) -> 
     result
 }
 
-fn run_server(dex_path: &str, main_class: &str, process_name: &str) -> ! {
+fn run_server(dex_path: &str, main_class: &str, process_name: &str, debuggable: bool) -> ! {
     let dex_path_c = match CString::new(dex_path) {
         Ok(value) => value,
         Err(_) => unsafe { libc::exit(EXIT_FATAL_SET_CLASSPATH) },
@@ -162,11 +149,28 @@ fn run_server(dex_path: &str, main_class: &str, process_name: &str) -> ! {
         CString::new("/system/bin/app_process").unwrap(),
         java_class_path,
         shizuku_library_path,
-        CString::new("/system/bin").unwrap(),
-        nice_name,
-        main_class,
     ];
-    let mut pointers: Vec<*const c_char> = args.iter_mut().map(|arg| arg.as_ptr()).collect();
+    if debuggable {
+        let api = api_level();
+        args.push(CString::new("-Xcompiler-option").unwrap());
+        args.push(CString::new("--debuggable").unwrap());
+        if api >= 30 {
+            args.push(CString::new("-XjdwpProvider:adbconnection").unwrap());
+            args.push(CString::new("-XjdwpOptions:suspend=n,server=y").unwrap());
+        } else if api >= 28 {
+            args.push(CString::new("-XjdwpProvider:internal").unwrap());
+            args.push(CString::new("-XjdwpOptions:transport=dt_android_adb,suspend=n,server=y").unwrap());
+        } else {
+            args.push(CString::new("-agentlib:jdwp=transport=dt_android_adb,suspend=n,server=y").unwrap());
+        }
+    }
+    args.push(CString::new("/system/bin").unwrap());
+    args.push(nice_name);
+    args.push(main_class);
+    if debuggable {
+        args.push(CString::new("--debug").unwrap());
+    }
+    let pointers: Vec<*const c_char> = args.iter().map(|arg| arg.as_ptr()).collect();
     pointers.push(ptr::null());
 
     println!("info: exec app_process");
@@ -177,7 +181,7 @@ fn run_server(dex_path: &str, main_class: &str, process_name: &str) -> ! {
     }
 }
 
-fn start_server(path: &str, main_class: &str, process_name: &str) -> ! {
+fn start_server(path: &str, main_class: &str, process_name: &str, debuggable: bool) -> ! {
     let mut fds = [0; 2];
     if unsafe { libc::pipe(fds.as_mut_ptr()) } < 0 {
         eprintln!("fatal: can't create pipe");
@@ -211,7 +215,7 @@ fn start_server(path: &str, main_class: &str, process_name: &str) -> ! {
             libc::write(fds[1], (&ready as *const u8).cast(), 1);
             libc::close(fds[1]);
         }
-        run_server(path, main_class, process_name);
+        run_server(path, main_class, process_name, debuggable);
     }
 
     unsafe {
@@ -246,7 +250,8 @@ fn start_server(path: &str, main_class: &str, process_name: &str) -> ! {
     }
 }
 
-unsafe extern "C" fn kill_old_server(pid: pid_t) {
+extern "C" fn kill_old_server(pid: pid_t) {
+    unsafe {
     if pid == libc::getpid() {
         return;
     }
@@ -264,6 +269,7 @@ unsafe extern "C" fn kill_old_server(pid: pid_t) {
         libc::exit(EXIT_FATAL_KILL);
     } else {
         println!("warn: failed to kill {pid} ({SERVER_NAME})");
+    }
     }
 }
 
@@ -327,7 +333,7 @@ fn resolve_apk_path(args: &[String], argv0: &str) -> Option<String> {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn shizuku_starter_main(argc: c_int, argv: *const *const c_char) -> c_int {
+pub unsafe extern "C" fn shizuku_starter_main(argc: c_int, argv: *const *const c_char, debuggable: c_int) -> c_int {
     let mut args = Vec::new();
     if !argv.is_null() && argc > 0 {
         for index in 0..argc as isize {
@@ -386,8 +392,8 @@ pub unsafe extern "C" fn shizuku_starter_main(argc: c_int, argv: *const *const c
         if shizuku_selinux_getcon(&mut context) == 0 && !context.is_null() {
             let target = CStr::from_ptr(context);
             let mut result = 0;
-            result |= check_selinux("u:r:untrusted_app:s0", target, "binder", "call");
-            result |= check_selinux("u:r:untrusted_app:s0", target, "binder", "transfer");
+            result |= check_selinux("u:r:untrusted_app:s0", target, "binder", "call", debuggable != 0);
+            result |= check_selinux("u:r:untrusted_app:s0", target, "binder", "transfer", debuggable != 0);
             if result != 0 {
                 eprintln!(
                     "fatal: the su you are using does not allow app (u:r:untrusted_app:s0) to connect to su ({}) with binder.",
@@ -424,5 +430,5 @@ pub unsafe extern "C" fn shizuku_starter_main(argc: c_int, argv: *const *const c
 
     println!("info: starting server...");
     flush_stdout();
-    start_server(&apk_path, SERVER_CLASS_PATH, SERVER_NAME);
+    start_server(&apk_path, SERVER_CLASS_PATH, SERVER_NAME, debuggable != 0);
 }

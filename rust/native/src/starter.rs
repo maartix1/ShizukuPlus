@@ -170,7 +170,7 @@ fn run_server(dex_path: &str, main_class: &str, process_name: &str, debuggable: 
     if debuggable {
         args.push(CString::new("--debug").unwrap());
     }
-    let pointers: Vec<*const c_char> = args.iter().map(|arg| arg.as_ptr()).collect();
+    let mut pointers: Vec<*const c_char> = args.iter().map(|arg| arg.as_ptr()).collect();
     pointers.push(ptr::null());
 
     println!("info: exec app_process");

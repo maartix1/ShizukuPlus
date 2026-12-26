@@ -1,9 +1,11 @@
+#include <cstdint>
+#include <cstddef>
 #include <sys/types.h>
 #include "misc.h"
 
 extern "C" {
 int shizuku_copyfile(const char *, const char *);
-int shizuku_memsearch(uintptr_t, uintptr_t, const void *, size_t);
+uintptr_t shizuku_memsearch(uintptr_t, uintptr_t, const void *, size_t);
 int shizuku_switch_mnt_ns(int);
 int shizuku_get_proc_name(int, char *, size_t);
 void shizuku_foreach_proc(void (*)(pid_t));

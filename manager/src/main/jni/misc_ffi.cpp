@@ -12,6 +12,14 @@ void shizuku_foreach_proc(void (*)(pid_t));
 char *shizuku_trim(char *);
 }
 
+static foreach_proc_function *current_proc_callback = nullptr;
+
+extern "C" void shizuku_foreach_proc_trampoline(pid_t pid) {
+    if (current_proc_callback != nullptr) {
+        current_proc_callback(pid);
+    }
+}
+
 int copyfile(const char *src_path, const char *dst_path) {
     return shizuku_copyfile(src_path, dst_path);
 }
@@ -29,7 +37,9 @@ int get_proc_name(int pid, char *name, size_t size) {
 }
 
 void foreach_proc(foreach_proc_function *func) {
-    shizuku_foreach_proc(func);
+    current_proc_callback = func;
+    shizuku_foreach_proc(shizuku_foreach_proc_trampoline);
+    current_proc_callback = nullptr;
 }
 
 char *trim(char *str) {

@@ -32,6 +32,16 @@ jobs:
           submodules: 'recursive'
           fetch-depth: 0
 
+      - name: Setup Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+          cargo install cargo-ndk --locked
+
+      - name: Check Rust native crate
+        run: cargo check --manifest-path rust/native/Cargo.toml
+
       - name: Cache Android SDK
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:

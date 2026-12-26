@@ -1,5 +1,9 @@
-extern "C" int shizuku_starter_main(int argc, char **argv);
+extern "C" int shizuku_starter_main(int argc, char **argv, int debuggable);
 
 int main(int argc, char *argv[]) {
-    return shizuku_starter_main(argc, argv);
+#ifdef DEBUG
+    return shizuku_starter_main(argc, argv, 1);
+#else
+    return shizuku_starter_main(argc, argv, 0);
+#endif
 }

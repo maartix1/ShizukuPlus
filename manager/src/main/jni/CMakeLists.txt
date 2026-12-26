@@ -41,7 +41,7 @@ add_library(shizuku_rust STATIC IMPORTED GLOBAL)
 set_target_properties(shizuku_rust PROPERTIES IMPORTED_LOCATION "${RUST_NATIVE_LIB}")
 
 add_executable(libshizuku.so
-        starter.cpp android.cpp misc_ffi.cpp selinux.cpp cgroup_ffi.cpp)
+        starter.cpp misc_ffi.cpp selinux.cpp cgroup_ffi.cpp)
 
 target_link_libraries(libshizuku.so log cxx::cxx shizuku_rust dl)
 

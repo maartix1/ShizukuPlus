@@ -12,7 +12,7 @@ pub unsafe extern "C" fn shizuku_fdgets(buf: *mut c_char, size: size_t, fd: c_in
     let mut result;
     loop {
         result = libc::read(fd, buf.cast(), size.saturating_sub(1));
-        if result >= 0 || *libc::__errno() != libc::EINTR {
+        if result >= 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
             break;
         }
     }
@@ -58,7 +58,7 @@ unsafe fn copy_fd(src: c_int, dst: c_int) -> c_int {
             return 0;
         }
         if count < 0 {
-            if *libc::__errno() == libc::EINTR {
+            if std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {
                 continue;
             }
             return -1;
@@ -67,13 +67,12 @@ unsafe fn copy_fd(src: c_int, dst: c_int) -> c_int {
         while written < count as usize {
             let result = libc::write(dst, buffer[written..].as_ptr().cast(), count as usize - written);
             if result < 0 {
-                if *libc::__errno() == libc::EINTR {
+                if std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {
                     continue;
                 }
                 return -1;
             }
             if result == 0 {
-                *libc::__errno() = libc::EIO;
                 return -1;
             }
             written += result as usize;

@@ -103,3 +103,24 @@ namespace se {
         freecon = (freecon_t *) (dlsym(handle, "freecon"));
     }
 }
+
+
+// Stable C ABI consumed by the Rust starter. Keep the existing dynamic/fallback
+// SELinux implementation behind this narrow JNI/native boundary.
+extern "C" void shizuku_selinux_init() {
+    se::init();
+}
+
+extern "C" int shizuku_selinux_getcon(char **context) {
+    return se::getcon(context);
+}
+
+extern "C" int shizuku_selinux_check_access(const char *source, const char *target,
+                                             const char *target_class, const char *permission,
+                                             void *audit_data) {
+    return se::selinux_check_access(source, target, target_class, permission, audit_data);
+}
+
+extern "C" void shizuku_selinux_freecon(char *context) {
+    se::freecon(context);
+}

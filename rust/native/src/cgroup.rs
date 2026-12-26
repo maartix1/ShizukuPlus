@@ -23,7 +23,7 @@ pub unsafe extern "C" fn shizuku_cgroup_switch(path: *const c_char, pid: c_int) 
     while offset < bytes.len() {
         let written = libc::write(fd, bytes[offset..].as_ptr().cast(), bytes.len() - offset);
         if written < 0 {
-            if *libc::__errno() == libc::EINTR {
+            if std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {
                 continue;
             }
             libc::close(fd);

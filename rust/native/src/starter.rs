@@ -252,34 +252,32 @@ fn start_server(path: &str, main_class: &str, process_name: &str, debuggable: bo
 
 extern "C" fn kill_old_server(pid: pid_t) {
     unsafe {
-    if pid == libc::getpid() {
-        return;
-    }
-    let mut name = [0 as c_char; 1024];
-    if crate::shizuku_get_proc_name(pid, name.as_mut_ptr(), name.len()) != 0 {
-        return;
-    }
-    if CStr::from_ptr(name.as_ptr()).to_bytes() != SERVER_NAME.as_bytes() {
-        return;
-    }
-    if libc::kill(pid, libc::SIGKILL) == 0 {
-        println!("info: killed {pid} ({SERVER_NAME})");
-    } else if io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) {
-        eprintln!("fatal: can't kill {pid}, please try to stop existing Shizuku from app first.");
-        libc::exit(EXIT_FATAL_KILL);
-    } else {
-        println!("warn: failed to kill {pid} ({SERVER_NAME})");
-    }
+        if pid == libc::getpid() {
+            return;
+        }
+        let mut name = [0 as c_char; 1024];
+        if crate::shizuku_get_proc_name(pid, name.as_mut_ptr(), name.len()) != 0 {
+            return;
+        }
+        if CStr::from_ptr(name.as_ptr()).to_bytes() != SERVER_NAME.as_bytes() {
+            return;
+        }
+        if libc::kill(pid, libc::SIGKILL) == 0 {
+            println!("info: killed {pid} ({SERVER_NAME})");
+        } else if io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) {
+            eprintln!("fatal: can't kill {pid}, please try to stop existing Shizuku from app first.");
+            libc::exit(EXIT_FATAL_KILL);
+        } else {
+            println!("warn: failed to kill {pid} ({SERVER_NAME})");
+        }
     }
 }
 
-fn resolve_apk_path(args: &[String], argv0: &str) -> Option<String> {
-    if let Some(path) = args.iter().find_map(|arg| arg.strip_prefix("--apk=")) {
-        if unsafe { libc::access(CString::new(path).ok()?.as_ptr(), libc::R_OK) } == 0 {
-            println!("info: use apk path from argv");
-            flush_stdout();
-            return Some(path.to_owned());
-        }
+fn resolve_apk_path(args: &[String]) -> Option<String> {
+    if let Some(path) = args.iter().filter_map(|arg| arg.strip_prefix("--apk=")).last() {
+        println!("info: use apk path from argv");
+        flush_stdout();
+        return Some(path.to_owned());
     }
 
     let mut exe = [0 as c_char; 4096];
@@ -328,7 +326,6 @@ fn resolve_apk_path(args: &[String], argv0: &str) -> Option<String> {
             }
         }
     }
-    let _ = argv0;
     None
 }
 
@@ -344,9 +341,7 @@ pub unsafe extern "C" fn shizuku_starter_main(argc: c_int, argv: *const *const c
             args.push(CStr::from_ptr(value).to_string_lossy().into_owned());
         }
     }
-    let argv0 = args.first().map(String::as_str).unwrap_or("");
-
-    let uid = libc::getuid();
+        let uid = libc::getuid();
     if uid != 0 && uid != 1000 && uid != 2000 {
         eprintln!("fatal: run Shizuku from non root/system/adb user (uid={uid}).");
         return EXIT_FATAL_UID;
@@ -412,7 +407,7 @@ pub unsafe extern "C" fn shizuku_starter_main(argc: c_int, argv: *const *const c
     flush_stdout();
     crate::shizuku_foreach_proc(Some(kill_old_server));
 
-    let apk_path = resolve_apk_path(&args, argv0);
+    let apk_path = resolve_apk_path(&args);
     let Some(apk_path) = apk_path else {
         eprintln!("fatal: can't get path of manager");
         return EXIT_FATAL_PM_PATH;

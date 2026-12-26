@@ -276,7 +276,7 @@ fn resolve_apk_path(args: &[String], argv0: &str) -> Option<String> {
         }
     }
 
-    let mut exe = [0 as c_char; libc::PATH_MAX as usize];
+    let mut exe = [0 as c_char; 4096];
     let exe_path = unsafe {
         let length = libc::readlink(
             CString::new("/proc/self/exe").unwrap().as_ptr(),
